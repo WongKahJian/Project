@@ -53,6 +53,12 @@ class RestaurantModel {
     this.hasApprovedRevision = false,
   });
 
+  /// Returns a human-readable description of the restaurant type/category
+  String get categoryDescription {
+    if (cuisineType.isEmpty) return 'Restaurant';
+    return cuisineType;
+  }
+
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
