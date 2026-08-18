@@ -28,11 +28,37 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<ItineraryController>();
     final steps = controller.itinerarySteps;
+    
+    Map<String, List<Map<String, Object>>> groupedByDay = {};
+    if (steps.isNotEmpty) {
+      String currentDay = 'Day 1';
+      int dayCounter = 1;
+      groupedByDay[currentDay] = [];
+      
+      for (int i = 0; i < steps.length; i++) {
+        final step = steps[i];
+        if (i > 0 && i % 5 == 0) {
+          dayCounter++;
+          currentDay = 'Day $dayCounter';
+          groupedByDay[currentDay] = [];
+        }
+        groupedByDay[currentDay]?.add(step);
+      }
+    }
+    
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5F0),
       appBar: AppBar(
         backgroundColor: const Color(0xFFF7F5F0),
         title: const Text('Itineraries'),
+        actions: [
+          if (steps.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.map_outlined),
+              onPressed: () => _showMapView(context, groupedByDay),
+              tooltip: 'View on map',
+            ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
@@ -43,7 +69,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Choose a manual starting city or request your device location. Route order is an estimate based on straight-line proximity, not travel time.',
+            'Choose a starting point or request your device location. Route order is an estimate based on straight-line proximity, not travel time.',
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
@@ -68,18 +94,37 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
               ),
             ),
           ],
-          if (steps.isNotEmpty) ...[
+          if (groupedByDay.isNotEmpty) ...[
             const SizedBox(height: 28),
             Text(
-              'New route',
+              'Suggested day itinerary',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 8),
-            ...List.generate(steps.length, (index) {
-              return TimelineStepCard(
-                step: steps[index],
-                index: index,
-                isLast: index == steps.length - 1,
+            ...groupedByDay.entries.map((entry) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 16),
+                  Text(
+                    entry.key,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...List.generate(entry.value.length, (index) {
+                    final step = entry.value[index];
+                    final globalIndex = groupedByDay.values
+                        .takeWhile((e) => e != entry.value)
+                        .fold(0, (sum, e) => sum + e.length) + index;
+                    return TimelineStepCard(
+                      step: step,
+                      index: globalIndex,
+                      isLast: globalIndex == steps.length - 1,
+                    );
+                  }),
+                ],
               );
             }),
           ],
@@ -114,6 +159,67 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  void _showMapView(
+    BuildContext context,
+    Map<String, List<Map<String, Object>>> groupedByDay,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        initialChildSize: 0.7,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (context, scrollController) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Itinerary on Map',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollController,
+                  itemCount: groupedByDay.keys.length,
+                  itemBuilder: (context, index) {
+                    final dayName = groupedByDay.keys.elementAt(index);
+                    final daySteps = groupedByDay[dayName]!;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ExpansionTile(
+                        leading: CircleAvatar(
+                          child: Text('${index + 1}'),
+                        ),
+                        title: Text(dayName),
+                        subtitle: Text('${daySteps.length} stops'),
+                        children: daySteps.asMap().entries.map((entry) {
+                          final stepIndex = entry.key;
+                          final step = entry.value;
+                          return ListTile(
+                            leading: CircleAvatar(
+                              radius: 14,
+                              child: Text('${stepIndex + 1}'),
+                            ),
+                            title: Text(step['title'] as String),
+                            subtitle: Text(step['location'] as String),
+                          );
+                        }).toList(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -157,7 +263,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                   ButtonSegment(
                     value: 'manual',
                     icon: Icon(Icons.location_city_outlined),
-                    label: Text('Choose city'),
+                    label: Text('Choose area'),
                   ),
                   ButtonSegment(
                     value: 'device',
@@ -174,7 +280,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                 DropdownButtonFormField<_ManualOrigin>(
                   initialValue: city,
                   decoration: const InputDecoration(
-                    labelText: 'Starting city',
+                    labelText: 'Starting area',
                     border: OutlineInputBorder(),
                   ),
                   items: _manualOrigins
@@ -190,7 +296,7 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
                 )
               else
                 const Text(
-                  'LiveLocal will ask for foreground location only after you continue. Denying permission will not block discovery; you can return and choose a city.',
+                  'LiveLocal will ask for foreground location only after you continue. Denying permission will not block discovery; you can return and choose an area.',
                 ),
               const SizedBox(height: 8),
               const Text(
@@ -224,8 +330,6 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
         latitude: city.latitude,
         longitude: city.longitude,
         mode: 'manual',
-        state: city.state,
-        city: city.city,
       );
     }
     final saved = await controller.generateAndSaveItinerary(
@@ -249,60 +353,51 @@ class _ItineraryScreenState extends State<ItineraryScreen> {
 
 class _ManualOrigin {
   const _ManualOrigin({
-    required this.city,
-    required this.state,
+    required this.area,
     required this.latitude,
     required this.longitude,
   });
 
-  final String city;
-  final String state;
+  final String area;
   final double latitude;
   final double longitude;
 
-  String get label => '$city, $state';
+  String get label => area;
 }
 
 const _manualOrigins = [
   _ManualOrigin(
-    city: 'Kuala Lumpur',
-    state: 'Kuala Lumpur',
+    area: 'Kuala Lumpur',
     latitude: 3.1390,
     longitude: 101.6869,
   ),
   _ManualOrigin(
-    city: 'George Town',
-    state: 'Penang',
+    area: 'George Town, Penang',
     latitude: 5.4141,
     longitude: 100.3288,
   ),
   _ManualOrigin(
-    city: 'Ipoh',
-    state: 'Perak',
+    area: 'Ipoh, Perak',
     latitude: 4.5975,
     longitude: 101.0901,
   ),
   _ManualOrigin(
-    city: 'Johor Bahru',
-    state: 'Johor',
+    area: 'Johor Bahru, Johor',
     latitude: 1.4927,
     longitude: 103.7414,
   ),
   _ManualOrigin(
-    city: 'Melaka City',
-    state: 'Melaka',
+    area: 'Melaka City, Melaka',
     latitude: 2.1896,
     longitude: 102.2501,
   ),
   _ManualOrigin(
-    city: 'Kota Kinabalu',
-    state: 'Sabah',
+    area: 'Kota Kinabalu, Sabah',
     latitude: 5.9804,
     longitude: 116.0735,
   ),
   _ManualOrigin(
-    city: 'Kuching',
-    state: 'Sarawak',
+    area: 'Kuching, Sarawak',
     latitude: 1.5533,
     longitude: 110.3592,
   ),

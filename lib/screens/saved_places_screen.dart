@@ -23,6 +23,7 @@ class SavedPlacesScreen extends StatefulWidget {
 
 class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   _SavedPlaceFilter _filter = _SavedPlaceFilter.all;
+  String? _selectedAlbum;
 
   @override
   void initState() {
@@ -33,6 +34,60 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   Future<void> _load() async {
     if (!mounted || !context.read<AuthController>().canWrite) return;
     await context.read<ItineraryController>().loadSavedPlaces();
+  }
+
+  List<_ResolvedPlace> _resolveWithAlbum(
+    List<SavedPlaceModel> saves,
+    List<SpotModel> spots,
+    List<RestaurantModel> restaurants,
+    String? album,
+  ) {
+    final filteredSaves = album == null || album == 'All'
+        ? saves
+        : saves.where((save) {
+            if (save.spotId != null) {
+              final spot = spots.firstWhere(
+                (s) => s.id == save.spotId,
+                orElse: () => SpotModel(
+                  id: '',
+                  name: '',
+                  category: '',
+                  description: '',
+                  state: '',
+                  city: album,
+                  address: '',
+                  priceRange: '',
+                  bestTime: '',
+                  thingsToDo: '',
+                  imageUrl: '',
+                  submittedBy: '',
+                ),
+              );
+              return spot.city == album;
+            }
+            if (save.restaurantId != null) {
+              final restaurant = restaurants.firstWhere(
+                (r) => r.id == save.restaurantId,
+                orElse: () => RestaurantModel(
+                  id: '',
+                  name: '',
+                  address: '',
+                  state: '',
+                  city: album,
+                  cuisineType: '',
+                  priceRange: '',
+                  reviewedDishes: '',
+                  influencerId: '',
+                  influencerName: '',
+                  socialMediaUrl: '',
+                  coverPhotoUrl: '',
+                ),
+              );
+              return restaurant.city == album;
+            }
+            return false;
+          }).toList();
+    return _resolve(filteredSaves, spots, restaurants);
   }
 
   @override
@@ -57,7 +112,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     final controller = context.watch<ItineraryController>();
     final spots = context.watch<SpotController>().spots;
     final restaurants = context.watch<LocalEatsController>().restaurants;
-    final resolved = _resolve(controller.savedPlaces, spots, restaurants);
+    final resolved = _resolveWithAlbum(controller.savedPlaces, spots, restaurants, _selectedAlbum);
     final visiblePlaces = resolved.where((place) {
       return switch (_filter) {
         _SavedPlaceFilter.all => true,
@@ -65,6 +120,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         _SavedPlaceFilter.restaurants => place.restaurant != null,
       };
     }).toList();
+    
+    final albums = <String>{'All'};
+    for (final spot in spots) {
+      if (controller.savedPlaces.any((p) => p.spotId == spot.id)) {
+        albums.add(spot.city);
+      }
+    }
+    for (final restaurant in restaurants) {
+      if (controller.savedPlaces.any((p) => p.restaurantId == restaurant.id)) {
+        albums.add(restaurant.city);
+      }
+    }
+    
     return Scaffold(
       backgroundColor: const Color(0xFFF7F5F0),
       appBar: AppBar(
@@ -92,15 +160,45 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                             'Save approved spots and restaurants to plan a day out.',
                         scrollable: true,
                       )
-                    : _SavedPlacesList(
-                        places: visiblePlaces,
-                        totalCount: resolved.length,
-                        selectedFilter: _filter,
-                        onFilterChanged: (filter) {
-                          setState(() => _filter = filter);
-                        },
-                        onOpen: _open,
-                        onRemove: _confirmRemove,
+                    : Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SegmentedButton<String>(
+                                showSelectedIcon: false,
+                                segments: albums.map((album) {
+                                  return ButtonSegment(
+                                    value: album,
+                                    label: Text(album),
+                                  );
+                                }).toList(),
+                                selected: {_selectedAlbum ?? 'All'},
+                                onSelectionChanged: (selection) {
+                                  setState(() {
+                                    _selectedAlbum = selection.single;
+                                    if (_selectedAlbum == 'All') {
+                                      _selectedAlbum = null;
+                                    }
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _SavedPlacesList(
+                              places: visiblePlaces,
+                              totalCount: resolved.length,
+                              selectedFilter: _filter,
+                              onFilterChanged: (filter) {
+                                setState(() => _filter = filter);
+                              },
+                              onOpen: _open,
+                              onRemove: _confirmRemove,
+                            ),
+                          ),
+                        ],
                       ),
       ),
       floatingActionButton: resolved.isEmpty

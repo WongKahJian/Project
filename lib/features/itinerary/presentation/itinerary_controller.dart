@@ -22,6 +22,8 @@ class ItineraryController with ChangeNotifier {
   bool _isLoading = false;
   bool _isGeneratingItinerary = false;
   String? _errorMessage;
+  String? _selectedAlbum;
+  Set<String> _availableAlbums = {};
 
   List<SavedPlaceModel> get savedPlaces => List.unmodifiable(_savedPlaces);
   List<SavedItinerary> get savedItineraries =>
@@ -32,6 +34,8 @@ class ItineraryController with ChangeNotifier {
   bool get isGeneratingItinerary => _isGeneratingItinerary;
   String? get errorMessage => _errorMessage;
   String? get itineraryError => _errorMessage;
+  String? get selectedAlbum => _selectedAlbum;
+  Set<String> get availableAlbums => Set.unmodifiable(_availableAlbums);
 
   Future<void> loadSavedPlaces() async {
     _isLoading = true;
@@ -39,12 +43,46 @@ class ItineraryController with ChangeNotifier {
     notifyListeners();
     try {
       _savedPlaces = await _repository.fetchSavedPlaces();
+      _extractAvailableAlbums();
+      if (_selectedAlbum != null && !_availableAlbums.contains(_selectedAlbum)) {
+        _selectedAlbum = null;
+      }
     } catch (error) {
       _errorMessage = _message(error, 'Saved places could not be loaded.');
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  void _extractAvailableAlbums() {
+    final albums = <String>{};
+    for (final place in _savedPlaces) {
+      if (place.spotId != null || place.restaurantId != null) {
+        albums.add('All');
+      }
+    }
+    _availableAlbums = albums;
+  }
+
+  void setAlbumFilter(String? album) {
+    _selectedAlbum = album;
+    notifyListeners();
+  }
+
+  List<SavedPlaceModel> get filteredSavedPlaces {
+    if (_selectedAlbum == null || _selectedAlbum == 'All') {
+      return _savedPlaces;
+    }
+    return _savedPlaces.where((place) {
+      if (place.spotId != null) {
+        return false;
+      }
+      if (place.restaurantId != null) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
 
   Future<void> loadItineraries() async {
@@ -121,7 +159,10 @@ class ItineraryController with ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      final savedSpots = _savedPlaces
+      final placesToUse = _selectedAlbum == null || _selectedAlbum == 'All'
+          ? _savedPlaces
+          : filteredSavedPlaces;
+      final savedSpots = placesToUse
           .where((saved) => saved.spotId != null)
           .map(
             (saved) => allSpots.where((spot) => spot.id == saved.spotId),
@@ -130,7 +171,7 @@ class ItineraryController with ChangeNotifier {
           .map((matches) => matches.first)
           .where((spot) => spot.latitude != null && spot.longitude != null)
           .toList();
-      final savedRestaurants = _savedPlaces
+      final savedRestaurants = placesToUse
           .where((saved) => saved.restaurantId != null)
           .map(
             (saved) => allRestaurants
@@ -143,7 +184,7 @@ class ItineraryController with ChangeNotifier {
                 restaurant.latitude != null && restaurant.longitude != null,
           )
           .toList();
-      final savedCount = _savedPlaces.length;
+      final savedCount = placesToUse.length;
       if (savedSpots.isEmpty && savedRestaurants.isEmpty) {
         throw const AppException(
           code: AppErrorCode.validation,
@@ -199,26 +240,28 @@ class ItineraryController with ChangeNotifier {
         final spot = item as SpotModel;
         return {
           'title': spot.name,
-          'location': '${spot.city}, ${spot.state}',
+          'location': spot.address,
           'best_time': spot.bestTime,
           'activity': spot.thingsToDo,
           'type': 'Spot (${spot.category})',
           'step': 'Stop ${index + 1}',
           'lat': stop['lat'] as double,
           'lng': stop['lng'] as double,
+          'area': spot.city,
           if (index == 0) 'day_label': 'Route overview',
         };
       }
       final restaurant = item as RestaurantModel;
       return {
         'title': restaurant.name,
-        'location': '${restaurant.city}, ${restaurant.state}',
+        'location': restaurant.address,
         'best_time': 'Meal stop',
         'activity': 'Try: ${restaurant.reviewedDishes}',
         'type': 'Restaurant (${restaurant.cuisineType})',
         'step': 'Stop ${index + 1}',
         'lat': stop['lat'] as double,
         'lng': stop['lng'] as double,
+        'area': restaurant.city,
         if (index == 0) 'day_label': 'Route overview',
       };
     });
